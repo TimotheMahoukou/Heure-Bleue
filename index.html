@@ -669,12 +669,27 @@ const NUMWS=Object.fromEntries(Object.entries(NUMW).map(([k,v])=>[sing(k),v]));
 const ADJ=new Set(['grand','grande','gro','grosse','petit','petite','bon','bonne','demi','de','d','du']);
 /* unités : [mots, grammes par unité ou mode] */
 const UNITS=[[['kg','kilo','kilogramme'],1000],[['g','gr','gramme'],1],[['l','litre'],1000],[['cl','centilitre'],10],[['ml','millilitre'],1],
-  [['cuillere a soupe','c a s','cas','cuillere'],15],[['cuillere a cafe','c a c','cac'],5],[['bol'],'bol'],[['assiette','assiettee'],'bol'],[['verre','tasse','mug'],'verre'],
+  [['cuillere a soupe','c a s','cas','cuillere'],15],[['cuillere a cafe','c a c','cac'],5],[['bol'],'bol'],[['assiette','assiettee','plat'],'assiette'],[['verre','tasse','mug'],'verre'],
   [['poignee'],30],[['pot'],125],[['canette'],330],[['bouteille'],500],[['tranche'],'s'],[['part','morceau','carre'],'s'],[['portion','piece','boule','dose','barre'],'u']].map(([w,v])=>[w.map(x=>x.split(' ').map(sing)),v]);
 function seqAt(tk,i,seq){for(let j=0;j<seq.length;j++)if(tk[i+j]!==seq[j])return false;return true}
+/* rôles dans une assiette composée : F = féculent, P = protéine, L = légume, sauce/garniture = grammes fixes par assiette */
+const ROLE={};
+'Riz cuit/Pâtes cuites/Semoule/Quinoa/Pomme de terre/Patate douce/Purée/Frites/Lentilles/Pois chiches/Haricots rouges'.split('/').forEach(n=>ROLE[n]=['F',1]);
+'Poulet/Cuisse de poulet/Dinde/Steak/Steak haché/Porc/Jambon/Jambon cru/Lardons/Saucisse/Œuf/Thon/Saumon/Saumon fumé/Poisson blanc/Crevettes/Sardines/Tofu/Nuggets/Cordon bleu/Surimi'.split('/').forEach(n=>ROLE[n]=['P',1]);
+'Légumes/Salade verte/Tomate/Carotte/Courgette/Brocoli/Haricots verts/Épinards/Champignons/Poivron/Concombre/Maïs/Petits pois/Ratatouille/Avocat'.split('/').forEach(n=>ROLE[n]=['L',1]);
+ROLE['Oignon']=['L',.4];ROLE['Frites']=['F',.7];ROLE['Salade verte']=['L',.6];ROLE['Œuf']=['P',.9];
+Object.entries({'Crème fraîche':40,'Huile':10,'Beurre':10,'Fromage':25,'Mozzarella':40,'Feta':30,'Chèvre':30,'Camembert':30,'Pesto':25,'Sauce tomate':80,'Sauce':25,'Mayonnaise':20,'Ketchup':20,'Vinaigrette':15,'Moutarde':5,'Lait':50}).forEach(([n,g])=>ROLE[n]=['S',g]);
+const PLATE={F:220,P:120,L:120};
+function plateGrams(foods,n){
+  const base={F:0,P:0,L:0};const cnt={F:0,P:0,L:0};
+  for(const f of foods){const r=ROLE[f.name];if(r[0]!=='S')cnt[r[0]]++}
+  let sum=0;for(const k in cnt)if(cnt[k]){base[k]=PLATE[k];sum+=PLATE[k]}
+  const min=cnt.F?300:320,sc=sum&&sum<min?min/sum:1;
+  return foods.map(f=>{const r=ROLE[f.name];if(r[0]==='S')return r[1]*n;return base[r[0]]*sc*r[1]/cnt[r[0]]*n});
+}
 function parseFood(txt){
   const parts=String(txt).toLowerCase().replace(/(\d),(\d)/g,'$1.$2').split(/,|;|\+|\n|\bet\b|\bavec\b|\bpuis\b|\bplus\b|\bainsi que\b/);
-  const out=[];
+  const segs=[];
   for(const raw of parts){
     const tk=fnorm(raw).split(' ').filter(Boolean).map(sing);if(!tk.length)continue;
     const used=tk.map(()=>false),hits=[];
@@ -683,23 +698,39 @@ function parseFood(txt){
       for(const f of FOODS)for(const a of f.al){const L=a.join(' ').length;if(L<=bl)continue;for(let i=0;i+a.length<=tk.length;i++)if(!used.slice(i,i+a.length).some(Boolean)&&seqAt(tk,i,a)){best=f;bi=i;bn=a.length;bl=L;break}}
       if(!best)break;for(let i=bi;i<bi+bn;i++)used[i]=true;hits.push({f:best,i:bi,n:bn})}
     hits.sort((x,y)=>x.i-y.i);
-    if(!hits.length){const words=tk.filter(t=>!/^(de|du|des|d|la|le|les|l|un|une|a|au|aux|en|mon|ma|me|j|ai|mange|bu|pri|pour|peu|g|gr|gramme|ce|matin|midi|soir|\d.*)$/.test(t));if(words.length)out.push({n:raw.trim().slice(0,40),unk:true,g:0,k:0,p:0,l:0,c:0});continue}
-    hits.forEach((h,hk)=>{
-      const lo=hk?hits[hk-1].i+hits[hk-1].n:0,hi=hk+1<hits.length?hits[hk+1].i:tk.length;
-      const qty=(from,to)=>{for(let i=from;i<to;i++){if(used[i])continue;const t=tk[i];
-        const v=/^\d+(_\d+)?$/.test(t)?parseFloat(t.replace('_','.')):(t in NUMWS?NUMWS[t]:null);if(v===null)continue;
-        let q=v,unit=null,j=i+1;if(tk[j]==='peu'){q=.5;j++}
-        while(j<to&&tk[j] in NUMWS&&NUMWS[tk[j]]<1){q*=NUMWS[tk[j]];j++}
-        for(let k=0;k<3&&j<to&&unit===null;k++){for(const [ws,g] of UNITS){if(ws.some(w=>seqAt(tk,j,w))){unit=g;break}}if(unit===null){if(ADJ.has(tk[j]))j++;else break}}
-        return [q,unit]}return null};
-      const [q,unit]=qty(lo,h.i)||qty(h.i+h.n,hi)||[1,null];const f=h.f;let g;
-      if(typeof unit==='number')g=q*unit;
-      else if(unit==='bol')g=q*(f.k>200?f.u*1.5:250);
-      else if(unit==='verre')g=q*(f.k>200?f.u:200);
-      else if(unit==='s')g=q*(f.s||f.u);
-      else g=q*f.u;
-      out.push({n:f.name,f:FOODS.indexOf(f),g:Math.max(1,Math.round(g))})});
+    const qty=(from,to)=>{for(let i=from;i<to;i++){if(used[i])continue;const t=tk[i];
+      const v=/^\d+(_\d+)?$/.test(t)?parseFloat(t.replace('_','.')):(t in NUMWS?NUMWS[t]:null);if(v===null)continue;
+      let q=v,unit=null,j=i+1;if(tk[j]==='peu'){q=.5;j++}
+      while(j<to&&tk[j] in NUMWS&&NUMWS[tk[j]]<1){q*=NUMWS[tk[j]];j++}
+      for(let k=0;k<3&&j<to&&unit===null;k++){for(const [ws,g] of UNITS){if(ws.some(w=>seqAt(tk,j,w))){unit=g;break}}if(unit===null){if(ADJ.has(tk[j]))j++;else break}}
+      return [q,unit]}return null};
+    if(!hits.length){const words=tk.filter(t=>!/^(de|du|des|d|la|le|les|l|un|une|a|au|aux|en|mon|ma|me|j|ai|mange|bu|pri|pour|peu|g|gr|gramme|ce|matin|midi|soir|assiette|bol|plat|\d.*)$/.test(t));segs.push({raw,hits,unk:words.length>0,own:qty(0,tk.length)});continue}
+    hits.forEach((h,hk)=>{const lo=hk?hits[hk-1].i+hits[hk-1].n:0,hi=hk+1<hits.length?hits[hk+1].i:tk.length;h.q=qty(lo,h.i)||qty(h.i+h.n,hi)});
+    segs.push({raw,hits,own:qty(0,tk.length)});
   }
+  const out=[];
+  const single=(f,qu)=>{const [q,unit]=qu||[1,null];let g;
+    if(typeof unit==='number')g=q*unit;
+    else if(unit==='bol'||unit==='assiette')g=q*(f.k>200?f.u*1.5:Math.max(250,f.u))*(unit==='bol'?.8:1);
+    else if(unit==='verre')g=q*(f.k>200?f.u:200);
+    else if(unit==='s')g=q*(f.s||f.u);
+    else g=q*f.u;
+    out.push({n:f.name,f:FOODS.indexOf(f),g:Math.max(1,Math.round(g))})};
+  let dish=null;
+  const flush=()=>{if(!dish)return;const pl=dish.foods.filter(f=>ROLE[f.name]),others=dish.foods.filter(f=>!ROLE[f.name]);
+    if(pl.length>=2&&pl.some(f=>ROLE[f.name][0]!=='S')){const gs=plateGrams(pl,dish.n);const lbl=kg(dish.c)+' '+(dish.bol?'bol':'assiette')+(dish.c>1?'s':'');
+      pl.forEach((f,i)=>out.push({n:f.name,f:FOODS.indexOf(f),g:Math.max(1,Math.round(gs[i])),in:lbl}));others.forEach(f=>single(f,null))}
+    else dish.foods.forEach(f=>single(f,dish.q));dish=null};
+  for(const s of segs){
+    const cont=s.own&&(s.own[1]==='assiette'||s.own[1]==='bol');
+    if(cont){flush();dish={n:s.own[0]*(s.own[1]==='bol'?.75:1),c:s.own[0],bol:s.own[1]==='bol',q:s.own,foods:s.hits.map(h=>h.f)};if(s.unk)out.push({n:s.raw.trim().slice(0,40),unk:true,g:0,k:0,p:0,l:0,c:0});continue}
+    if(dish&&!s.own){dish.foods.push(...s.hits.map(h=>h.f));if(s.unk)out.push({n:s.raw.trim().slice(0,40),unk:true,g:0,k:0,p:0,l:0,c:0});continue}
+    flush();
+    if(s.unk){out.push({n:s.raw.trim().slice(0,40),unk:true,g:0,k:0,p:0,l:0,c:0});continue}
+    if(!s.own&&s.hits.filter(h=>ROLE[h.f.name]).length>=2){dish={n:1,c:1,q:null,foods:s.hits.map(h=>h.f)};continue}
+    for(const h of s.hits)single(h.f,h.q);
+  }
+  flush();
   return out.map(itemCalc);
 }
 function itemCalc(it){if(it.unk)return it;const f=FOODS[it.f],r=it.g/100;return {...it,k:Math.round(f.k*r),p:+(f.p*r).toFixed(1),l:+(f.l*r).toFixed(1),c:+(f.c*r).toFixed(1)}}
@@ -746,7 +777,7 @@ function foodPreview(items,text,meal){
   const draw=()=>{const tot=items.reduce((a,i)=>a+i.k,0);
     openSheet(`<h3>${meal?'Modifier le repas':'Estimation'}</h3><div class="chips" id="mtype" style="margin-bottom:10px">${MEALT.map(([id,n])=>`<button type="button" class="chip" style="--c:var(--cyan)" data-mt="${id}" aria-pressed="${id===type}">${n}</button>`).join('')}</div>
     ${items.length?items.map((it,i)=>it.unk?`<div class="fit unk"><div class="fn">${esc(it.n)}<small>non reconnu : indique les kcal</small></div><input class="in" inputmode="numeric" data-fk="${i}" value="${it.k||''}" placeholder="kcal"><button type="button" class="fx" data-fdel="${i}" aria-label="Retirer">×</button></div>`
-      :`<div class="fit"><div class="fn">${esc(it.n)}<small>${nf(it.k)} kcal · P ${kg(it.p)} · L ${kg(it.l)} · G ${kg(it.c)}</small></div><input class="in" inputmode="numeric" data-fg="${i}" value="${it.g}" aria-label="Grammes"><span class="fu">g</span><button type="button" class="fx" data-fdel="${i}" aria-label="Retirer">×</button></div>`).join(''):'<div class="empty">Aucun aliment reconnu. Essaie avec des mots simples, par exemple « 200 g de pâtes ».</div>'}
+      :`<div class="fit"><div class="fn">${esc(it.n)}<small>${it.in?esc(it.in)+' · ':''}${nf(it.k)} kcal · P ${kg(it.p)} · L ${kg(it.l)} · G ${kg(it.c)}</small></div><input class="in" inputmode="numeric" data-fg="${i}" value="${it.g}" aria-label="Grammes"><span class="fu">g</span><button type="button" class="fx" data-fdel="${i}" aria-label="Retirer">×</button></div>`).join(''):'<div class="empty">Aucun aliment reconnu. Essaie avec des mots simples, par exemple « 200 g de pâtes ».</div>'}
     <div class="big" style="margin:12px 0 4px"><span class="d" style="font-size:44px">${nf(tot)}</span><span class="kunit">kcal</span></div>
     <div class="goal">Estimation à partir d’une table d’aliments moyenne. Ajuste les grammes si besoin.</div>
     <div class="acts"><button class="btn" type="button" id="fsave"${items.length?'':' disabled style="opacity:.4"'}><span>Enregistrer</span></button>${meal?'<button class="btn danger" type="button" id="fdelm"><span>Supprimer</span></button>':''}<button class="btn ghost" type="button" data-close><span>Annuler</span></button></div>`);
