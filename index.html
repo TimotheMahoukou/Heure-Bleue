@@ -428,6 +428,7 @@ function fill(){if(!Array.isArray(S.recur))S.recur=[];if(!Array.isArray(S.playli
   if(!(S.v>=14)){if(!S.recur.some(r=>r.id==='r27'))S.recur.push({id:'r27',title:'Répartir mon argent sur mes comptes',day:27,time:'09:00',done:''});S.v=14}
   if(!(S.v>=15)){let g=S.groups.find(g=>g.id==='fessiers'||/fess|glut/i.test(g.name));if(!g){g={id:'fessiers',name:'Fessiers',color:'#00d9a5'};S.groups.push(g)}const h=S.exos.find(x=>x.id==='x24');if(h){h.g=g.id;if(h.name==='Hip thrust')h.name='Hip thrust'}else S.exos.push({id:'x24',name:'Hip thrust',g:g.id});
     for(const [id,n,bw] of [['x67','Pont fessier',1],['x68','Kickback à la poulie',0],['x69','Abduction (machine)',0],['x23','Soulevé de terre roumain',0]]){const x=S.exos.find(e=>e.id===id);if(x){if(id==='x23')x.g=g.id}else S.exos.push({id,name:n,g:g.id,...(bw?{bw:true}:{})})}S.v=15}
+  if(!(S.v>=16)){if(!S.exos.some(x=>x.id==='x70')){const g=S.groups.find(g=>g.id==='abdos')||S.groups.find(g=>/abdo/i.test(g.name));S.exos.push({id:'x70',name:'Crunch abdos (machine)',g:g?g.id:''})}S.v=16}
   if(!S.exos.some(x=>'g' in x)){for(const x of S.exos){const d=EXOS.find(e=>e.id===x.id);x.g=d?d.g:''}for(const d of EXOS)if(!S.exos.some(x=>x.id===d.id))S.exos.push({...d})}}
 fill();
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
